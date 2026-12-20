@@ -28,8 +28,8 @@ warnings/check_invalid_track_paths=false
 
 [application]
 
-config/name="Polytoria"
-config/version="2.0.29"
+config/name="PlayTopia"
+config/version="1.0.0"
 run/main_scene="uid://c2tql65t73ak5"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="PolytoriaClient"
