@@ -27,7 +27,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: .NET 10
         uses: actions/setup-dotnet@v5
@@ -45,8 +45,22 @@ jobs:
           echo "sdkmanager: $SDKMANAGER"
           "$SDKMANAGER" --version
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;29.0.14206865"
           ls "$ANDROID_HOME/build-tools"
+          NDK_DIR="$ANDROID_HOME/ndk/29.0.14206865"
+          ls "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin" | grep -E '^aarch64-linux-android24-clang$|^llvm-objcopy$'
+          {
+            echo "ANDROID_NDK_ROOT=$NDK_DIR"
+            echo "ANDROID_NDK_HOME=$NDK_DIR"
+            echo "CppCompilerAndLinker=$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+            echo "ObjCopyName=$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy"
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$HOME/.android/debug.keystore"
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=androiddebugkey"
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=android"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
+          } >> "$GITHUB_ENV"
 
       - name: NativeAOT linker deps
         run: |
@@ -132,6 +146,8 @@ jobs:
             echo 'export/android/release_keystore_pass = "android"'
             echo "export/android/java_sdk_path = \"$JAVA_HOME\""
           } > "$HOME/.config/godot/editor_settings-4.7.tres"
+          echo "CppCompilerAndLinker=$CppCompilerAndLinker"
+          test -x "$CppCompilerAndLinker" && echo "NDK clang present OK"
           echo '--- manual dotnet publish (diagnostic, same args Godot uses) ---'
           set +e
           dotnet publish Polytoria.csproj -c ExportRelease -r linux-bionic-arm64 --self-contained true -v minimal -p:DebugType=None -p:DebugSymbols=false -p:GodotTargetPlatform=android -o publish-test
