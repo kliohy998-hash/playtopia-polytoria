@@ -67,6 +67,12 @@ jobs:
       - name: Prepare preset, debug keystore, editor settings, Android template
         run: |
           cp Polytoria/export_presets.cfg.template Polytoria/export_presets.cfg
+          SDK10="$(ls "${DOTNET_ROOT:-/usr/share/dotnet}/sdk" | grep -E '^10\.' | sort -V | tail -1)"
+          echo "pinning runner .NET SDK to: $SDK10 (dotnet_root=${DOTNET_ROOT:-/usr/share/dotnet})"
+          test -n "$SDK10"
+          printf '{\n  "sdk": {\n    "version": "%s",\n    "rollForward": "latestFeature"\n  }\n}\n' "$SDK10" > global.json
+          cat global.json
+          dotnet --version
           mkdir -p "$HOME/.android" "$HOME/.config/godot" build
           if [ ! -f "$HOME/.android/debug.keystore" ]; then
             keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
@@ -107,10 +113,44 @@ jobs:
           godot --version
           dotnet restore
           godot --headless --verbose --build-solutions --quit
+          echo '--- editor android settings after build-solutions ---'
+          grep '^export/android/' "$HOME/.config/godot/editor_settings-4.7.tres" || true
+          ls -l "$HOME/.android/debug.keystore" || true
+          echo '--- rewriting editor settings right before export ---'
+          {
+            echo '[gd_resource type="EditorSettings" format=3]'
+            echo ''
+            echo '[resource]'
+            echo "export/android/android_sdk_path = \"$ANDROID_HOME\""
+            echo 'export/android/shutdown_adb_on_exit = false'
+            echo 'export/android/force_system_user = false'
+            echo "export/android/debug_keystore = \"$HOME/.android/debug.keystore\""
+            echo 'export/android/debug_keystore_user = "androiddebugkey"'
+            echo 'export/android/debug_keystore_pass = "android"'
+            echo "export/android/release_keystore = \"$HOME/.android/debug.keystore\""
+            echo 'export/android/release_keystore_user = "androiddebugkey"'
+            echo 'export/android/release_keystore_pass = "android"'
+            echo "export/android/java_sdk_path = \"$JAVA_HOME\""
+          } > "$HOME/.config/godot/editor_settings-4.7.tres"
+          echo '--- manual dotnet publish (diagnostic, same args Godot uses) ---'
+          set +e
+          dotnet publish Polytoria.csproj -c ExportRelease -r linux-bionic-arm64 --self-contained true -v minimal -p:DebugType=None -p:DebugSymbols=false -p:GodotTargetPlatform=android -o publish-test
+          echo "manual publish exit=$?"
+          ls -lh publish-test 2>/dev/null | head -20 || true
+          set -e
           mkdir -p "$GITHUB_WORKSPACE/build"
           FLAGS=()
           if [ ! -f android/build/gradlew ]; then FLAGS+=(--install-android-build-template); fi
+          set +e
           godot --headless --verbose "${FLAGS[@]}" --export-release "Client Android APK" "$GITHUB_WORKSPACE/build/PlayTopia.apk"
+          EXPORT_EXIT=$?
+          set -e
+          echo "export exit=$EXPORT_EXIT"
+          for f in "$HOME"/.local/share/godot/mono/build_logs/*/msbuild_log.txt; do echo "===== $f"; grep -iE 'error|warning' "$f" | head -80 || true; done
+          echo '--- editor android settings at end ---'
+          grep '^export/android/' "$HOME/.config/godot/editor_settings-4.7.tres" || true
+          ls -l "$HOME/.android/debug.keystore" || true
+          test "$EXPORT_EXIT" -eq 0
           ls -lh "$GITHUB_WORKSPACE/build/"
 
       - name: Verify APK
